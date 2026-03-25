@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>한우 개량 EPD 시뮬레이터 & 마인드맵</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <style>
+        body { font-family: 'Pretendard', sans-serif; background: #f4f7f6; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 1000px; margin: 0 auto; }
+        header { text-align: center; padding: 20px; background: #2c3e50; color: white; border-radius: 12px; margin-bottom: 20px; }
+        
+        /* 섹션 스타일 */
+        section { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 30px; }
+        h2 { border-left: 5px solid #e67e22; padding-left: 10px; color: #2c3e50; }
+
+        /* 마인드맵 스타일 */
+        #mindmap { height: 400px; border: 1px solid #ddd; border-radius: 8px; background: #fafafa; }
+
+        /* 시뮬레이터 스타일 */
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .input-group { margin-bottom: 15px; }
+        label { display: block; font-weight: bold; margin-bottom: 5px; font-size: 0.9em; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+        
+        .result-box { background: #fff3e0; padding: 15px; border-radius: 8px; text-align: center; }
+        canvas { max-width: 100%; margin-top: 20px; }
+
+        @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>한우 개량 스마트 가이드</h1>
+        <p>축산과학부 전공자를 위한 EPD 시뮬레이터 (Serverless)</p>
+    </header>
+
+    <section>
+        <h2>💡 한우 개량 지식 마인드맵</h2>
+        <p style="font-size: 0.85em; color: #666;">* 노드를 드래그하여 움직일 수 있습니다.</p>
+        <div id="mindmap"></div>
+    </section>
+
+    <section>
+        <h2>🧬 EPD 교배 결과 예측</h2>
+        <div class="grid">
+            <div class="inputs">
+                <div class="input-group">
+                    <label>암소(Dam) 근내지방도 EPD</label>
+                    <input type="number" id="dam_mar" value="0.5" step="0.1">
+                </div>
+                <div class="input-group">
+                    <label>암소(Dam) 도체중 EPD</label>
+                    <input type="number" id="dam_cw" value="10.0" step="1">
+                </div>
+                <div class="input-group">
+                    <label>추천 씨수소(Sire) 선택</label>
+                    <select id="sire_select" onchange="calculate()">
+                        <option value="0.8,25">KPN1234 (근내지방 우수형)</option>
+                        <option value="1.2,15">KPN5678 (육질 특화형)</option>
+                        <option value="0.4,45">KPN9012 (성장 가속형)</option>
+                    </select>
+                </div>
+                <div class="result-box">
+                    <h3>예상 자손(Offspring) EPD</h3>
+                    <p>근내지방도: <strong id="res_mar">0.0</strong> | 도체중: <strong id="res_cw">0.0</strong>kg</p>
+                </div>
+            </div>
+            <div>
+                <canvas id="epdChart"></canvas>
+            </div>
+        </div>
+    </section>
+</div>
+
+<script>
+    // 1. 마인드맵 초기화 (vis-network)
+    const nodes = new vis.DataSet([
+        { id: 1, label: '한우 개량', color: '#e67e22', font: {color: 'white', size: 20} },
+        { id: 2, label: '형질(Traits)', color: '#3498db' },
+        { id: 3, label: '데이터(Data)', color: '#3498db' },
+        { id: 4, label: '도체중', color: '#9b59b6' },
+        { id: 5, label: '근내지방도', color: '#9b59b6' },
+        { id: 6, label: '혈통 정보', color: '#2ecc71' },
+        { id: 7, label: '유전체 정보', color: '#2ecc71' }
+    ]);
+    const edges = new vis.DataSet([
+        { from: 1, to: 2 }, { from: 1, to: 3 },
+        { from: 2, to: 4 }, { from: 2, to: 5 },
+        { from: 3, to: 6 }, { from: 3, to: 7 }
+    ]);
+    new vis.Network(document.getElementById('mindmap'), { nodes, edges }, {
+        physics: { enabled: true, barnesHut: { gravitationalConstant: -2000 } }
+    });
+
+    // 2. 시뮬레이터 로직 & 차트
+    let myChart;
+    function initChart() {
+        const ctx = document.getElementById('epdChart').getContext('2d');
+        myChart = new Chart(ctx, {
+            type: 'radar',
+            data: {
+                labels: ['근내지방도', '도체중', '등심단면적', '등지방두께(역산)'],
+                datasets: [{
+                    label: '예상 자손 능력치',
+                    data: [0, 0, 0, 0],
+                    backgroundColor: 'rgba(230, 126, 34, 0.2)',
+                    borderColor: 'rgba(230, 126, 34, 1)',
+                    borderWidth: 2
+                }]
+            },
+            options: { scales: { r: { suggestMin: 0, suggestMax: 1 } } }
+        });
+    }
+
+    function calculate() {
+        const damMar = parseFloat(document.getElementById('dam_mar').value);
+        const damCw = parseFloat(document.getElementById('dam_cw').value);
+        const sireData = document.getElementById('sire_select').value.split(',');
+        const sireMar = parseFloat(sireData[0]);
+        const sireCw = parseFloat(sireData[1]);
+
+        // EPD 계산 공식: (부+모)/2
+        const resMar = (damMar + sireMar) / 2;
+        const resCw = (damCw + sireCw) / 2;
+
+        document.getElementById('res_mar').innerText = resMar.toFixed(2);
+        document.getElementById('res_cw').innerText = resCw.toFixed(1);
+
+        // 차트 업데이트
+        myChart.data.datasets[0].data = [resMar, resCw / 50, 0.5, 0.3]; // 시각화를 위해 수치 조정
+        myChart.update();
+    }
+
+    window.onload = () => {
+        initChart();
+        calculate();
+        // 입력값 변경 시 실시간 반영
+        document.querySelectorAll('input').forEach(el => el.addEventListener('input', calculate));
+    };
+</script>
+
+</body>
+</html>
+🛠️ 사용 방법
